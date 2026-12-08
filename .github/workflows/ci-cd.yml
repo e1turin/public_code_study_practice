@@ -20,9 +20,34 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest
 
+  integration:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: public-code-pricing:${{ github.ref_name }}
+      PRICING_VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and start services
+        run: docker compose up --build --wait
+      - name: Verify checkout compatibility
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/checkout -o checkout.json
+          python - <<'PY'
+          import json
+
+          with open('checkout.json') as response:
+              checkout = json.load(response)
+
+          assert checkout.get('total') == 1250, f'Unexpected checkout response: {checkout}'
+          PY
+      - name: Stop services
+        if: always()
+        run: docker compose down
+
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    needs: [test, integration]
     runs-on: ubuntu-latest
     permissions:
       contents: read
